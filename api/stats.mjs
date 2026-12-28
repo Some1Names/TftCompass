@@ -6,6 +6,11 @@ const ROUTE = { sg2: 'sea', tw2: 'sea', vn2: 'sea', oc1: 'sea', kr: 'asia', jp1:
 const COUNT = 20; // games per request. Personal keys allow 100 calls every 2 minutes
 const seen = new Map(); // finished games never change, so a warm server keeps the last few hundred
 
+const short = id => id.toLowerCase().replace(/^da_|^tft\d*_/, '').replace('19', '').replace(/_/g, '');
+// what each Set 19 champion costs, to work out how much gold a board is worth
+const COST = Object.fromEntries(Object.entries({ 1: 'DA_Elise19 DA_Gnar19 DA_Katarina19 DA_Kayn19 DA_Kennen19 DA_Kobuko19 DA_Lillia19 DA_Neeko19 DA_Olaf19 DA_Sett19 DA_Taric19 DA_Varus19 DA_Yunara19 DA_Ziggs19 DA_Zoe19', 2: 'DA_Annie19 DA_Ashe19 DA_Camille19 DA_Ezreal19 DA_Gragas19 DA_Illaoi19 DA_Jax19 DA_Karthus19 DA_Lucian19 DA_Lulu19 DA_Lux19 DA_Nasus19 DA_Qiyana19 DA_RenataGlasc19 DA_Renekton19 DA_Samira19 DA_Seraphine19_Indie DA_Tristana19', 3: 'DA_Amumu19 DA_Bard19 DA_Braum19 DA_Briar19 DA_Draven19 DA_Ekko19 DA_Evelynn19 DA_Galio19 DA_KSante19 DA_Kaisa19 DA_Malzahar19 DA_Senna19 DA_Swain19 DA_Syndra19 DA_Tibbers19 DA_Viego19', 4: 'DA_19_Ahri DA_Alistar19 DA_Alune19 DA_Aurora19 DA_Garen19 DA_Graves19 DA_Jhin19 DA_Jinx19 DA_Kayle19 DA_Leona19 DA_Locke19 DA_Mel19 DA_Shyvana19 DA_Thresh19 DA_Vayne19 DA_Wukong19 DA_Xayah19 DA_Yasuo19 DA_Yone19 DA_Yorick19 DA_Yuumi19 DA_Zac19', 5: 'DA_AkaliKDA19 DA_Akali_TrueDamage19 DA_Aphelios19 DA_DrMundo19 DA_Gwen19 DA_Janna19 DA_LeeSin19 DA_MissFortune19 DA_Mordekaiser19 DA_Nidalee19 DA_Nunu19 DA_Pyke19 DA_Rell19 DA_Taliyah19 DA_Teemo19 DA_TwistedFate19 DA_Vi19 DA_Vladimir19 DA_Zeri19', 7: 'DA_BaronNashor19 DA_Rakan19 DA_Smeech19 DA_Sona19' }).flatMap(([c, l]) => l.split(' ').map(id => [short(id), +c])));
+const worth = p => (p.units || []).reduce((s, u) => s + (COST[short(u.character_id)] || 0) * 3 ** (Math.max(1, u.tier) - 1), 0);
+
 const norm = s => s.normalize('NFC').replace(/\s+/g, ' ').replace(/ ?# ?/, '#').trim().toLowerCase();
 const reply = (status, body, cache = 'no-store') => Response.json(body, { status, headers: { 'Cache-Control': cache } });
 class Riot extends Error { constructor(status, wait) { super('riot ' + status); this.status = status; this.wait = wait; } }
@@ -23,8 +28,10 @@ async function riot(host, path, key) {
 function slim(m, puuid) {
   const i = m.info, p = i.participants.find(x => x.puuid === puuid);
   if (!p) return null;
+  // only one average for the other players, never who they are or what they had
+  const rest = i.participants.filter(x => x !== p), avg = rest.length ? Math.round(rest.reduce((s, x) => s + worth(x), 0) / rest.length * 10) / 10 : 0;
   return {
-    id: m.metadata.match_id, t: i.game_datetime, q: i.queue_id ?? i.queueId ?? 0, s: i.tft_set_number, p: p.placement, l: p.level, r: p.last_round, g: p.gold_left, k: p.players_eliminated, d: p.total_damage_to_players || 0,
+    id: m.metadata.match_id, t: i.game_datetime, q: i.queue_id ?? i.queueId ?? 0, s: i.tft_set_number, p: p.placement, l: p.level, r: p.last_round, g: p.gold_left, k: p.players_eliminated, v: worth(p), a: avg,
     u: (p.units || []).map(u => [u.character_id, u.tier, u.itemNames || []]),
   };
 }
